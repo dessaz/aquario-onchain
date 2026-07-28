@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Aquário On-Chain</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: linear-gradient(135deg, #04182e 0%, #0a3d5c 100%);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #fff;
+    padding: 40px 16px;
+  }
+  header { text-align: center; margin-bottom: 32px; max-width: 500px; }
+  h1 {
+    font-size: 26px;
+    margin-bottom: 6px;
+    background: linear-gradient(90deg, #38bdf8, #14F195);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  p.subtitle { color: #bfe4f5; font-size: 14px; }
+
+  #connectBtn {
+    background: linear-gradient(90deg, #38bdf8, #14F195);
+    color: #04182e;
+    border: none;
+    padding: 12px 24px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+    margin-top: 14px;
+  }
+  #connectBtn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+  #walletInfo {
+    margin-top: 10px;
+    font-size: 12px;
+    color: #38bdf8;
+    word-break: break-all;
+    display: none;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 20px;
+    max-width: 900px;
+    width: 100%;
+    margin-top: 20px;
+  }
+
+  .creature-card {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 16px;
+    padding: 20px;
+    text-align: center;
+    backdrop-filter: blur(10px);
+  }
+  .creature-emoji { font-size: 56px; margin-bottom: 8px; }
+  .creature-name { font-size: 16px; font-weight: 700; margin-bottom: 4px; color: #e6f7ff; }
+  .creature-desc { font-size: 12px; color: #9fd3ea; margin-bottom: 14px; min-height: 32px; }
+  .creature-price { font-size: 13px; color: #38bdf8; margin-bottom: 12px; font-weight: 600; }
+
+  .buy-btn {
+    width: 100%;
+    padding: 10px;
+    border-radius: 8px;
+    border: none;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+    background: #14F195;
+    color: #04182e;
+  }
+  .buy-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .buy-btn.owned { background: rgba(255,255,255,0.12); color: #38bdf8; }
+
+  .tx-link {
+    display: block;
+    margin-top: 8px;
+    font-size: 11px;
+    color: #7dd3fc;
+    word-break: break-all;
+  }
+
+  #status {
+    margin-top: 24px;
+    font-size: 13px;
+    color: #bfe4f5;
+    text-align: center;
+    min-height: 18px;
+    max-width: 500px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🐠 Aquário On-Chain</h1>
+  <p class="subtitle">Conecte sua Phantom Wallet e monte seu aquário! Cada bichinho é uma transação real de SOL na devnet da Solana.</p>
+  <button id="connectBtn">Conectar Phantom Wallet</button>
+  <div id="walletInfo"></div>
+</header>
+
+<div class="grid" id="creaturesGrid"></div>
+
+<div id="status"></div>
+
+<!-- Biblioteca oficial da Solana via esm.sh, que resolve os polyfills do Node (Buffer etc.) automaticamente para o navegador -->
+<script type="module">
+  import * as solanaWeb3 from "https://esm.sh/@solana/web3.js@1.95.3";
+  const { Connection, PublicKey, Transaction, SystemProgram, LAMPORTS_PER_SOL } = solanaWeb3;
+
+  // RPC da devnet
+  const connection = new Connection("https://api.devnet.solana.com", "confirmed");
+
+  // Carteira "da loja" que recebe o pagamento pelos animais aquáticos (devnet, sem valor real).
+  // Endereço público conhecido do "incinerador" da Solana — real e válido, então a
+  // simulação da wallet funciona sem erro. Troque por outro endereço de devnet seu se
+  // quiser receber os pagamentos de teste em vez de "queimá-los".
+  const SHOP_WALLET = new PublicKey("1nc1nerator11111111111111111111111111111111");
+
+  const CREATURES = [
+    { id: "peixe-palhaco", emoji: "🐠", name: "Peixe-Palhaço", desc: "Colorido, nada rápido pela devnet.", price: 0.008 },
+    { id: "polvo", emoji: "🐙", name: "Polvo", desc: "Oito braços, uma transação só.", price: 0.02 },
+    { id: "tartaruga", emoji: "🐢", name: "Tartaruga Marinha", desc: "Lenta pra nadar, rápida pra confirmar.", price: 0.015 },
+    { id: "baleia", emoji: "🐋", name: "Baleia", desc: "A maior do aquário, e da devnet.", price: 0.03 },
+    { id: "caranguejo", emoji: "🦀", name: "Caranguejo", desc: "Anda de lado, mas valida certinho.", price: 0.006 },
+    { id: "estrela-mar", emoji: "⭐", name: "Estrela-do-Mar", desc: "Cinco pontas, um bloco.", price: 0.01 },
+  ];
+
+  const connectBtn = document.getElementById("connectBtn");
+  const walletInfo = document.getElementById("walletInfo");
+  const statusEl = document.getElementById("status");
+  const creaturesGrid = document.getElementById("creaturesGrid");
+
+  let walletPublicKey = null;
+  const owned = new Set();
+
+  function getProvider() {
+    if ("phantom" in window) {
+      const provider = window.phantom?.solana;
+      if (provider?.isPhantom) return provider;
+    }
+    window.open("https://phantom.app/", "_blank");
+    throw new Error("Phantom não encontrada. Instale a extensão e recarregue a página.");
+  }
+
+  function renderCreatures() {
+    creaturesGrid.innerHTML = "";
+    CREATURES.forEach((creature) => {
+      const card = document.createElement("div");
+      card.className = "creature-card";
+      const isOwned = owned.has(creature.id);
+      card.innerHTML = `
+        <div class="creature-emoji">${creature.emoji}</div>
+        <div class="creature-name">${creature.name}</div>
+        <div class="creature-desc">${creature.desc}</div>
+        <div class="creature-price">${creature.price} SOL (devnet)</div>
+        <button class="buy-btn ${isOwned ? "owned" : ""}" data-id="${creature.id}" ${!walletPublicKey || isOwned ? "disabled" : ""}>
+          ${isOwned ? "✓ No aquário" : "Adicionar ao aquário"}
+        </button>
+        <div class="tx-link" id="tx-${creature.id}"></div>
+      `;
+      creaturesGrid.appendChild(card);
+    });
+
+    document.querySelectorAll(".buy-btn").forEach((btn) => {
+      btn.addEventListener("click", () => buyCreature(btn.dataset.id));
+    });
+  }
+
+  connectBtn.addEventListener("click", async () => {
+    try {
+      statusEl.textContent = "Conectando...";
+      const provider = getProvider();
+      const resp = await provider.connect();
+      walletPublicKey = new PublicKey(resp.publicKey.toString());
+
+      walletInfo.textContent = "Conectado: " + walletPublicKey.toString();
+      walletInfo.style.display = "block";
+      statusEl.textContent = "Wallet conectada! Certifique-se que está em modo Devnet no Phantom.";
+      connectBtn.textContent = "✓ Conectado";
+      connectBtn.disabled = true;
+      renderCreatures();
+    } catch (err) {
+      statusEl.textContent = "Erro: " + err.message;
+    }
+  });
+
+  async function buyCreature(creatureId) {
+    try {
+      const creature = CREATURES.find((c) => c.id === creatureId);
+      const provider = getProvider();
+
+      statusEl.textContent = `Preparando compra de ${creature.name}...`;
+
+      const transaction = new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: walletPublicKey,
+          toPubkey: SHOP_WALLET,
+          lamports: creature.price * LAMPORTS_PER_SOL,
+        })
+      );
+
+      transaction.feePayer = walletPublicKey;
+      const { blockhash } = await connection.getLatestBlockhash();
+      transaction.recentBlockhash = blockhash;
+
+      statusEl.textContent = "Aguardando aprovação na Phantom...";
+      const signed = await provider.signTransaction(transaction);
+
+      statusEl.textContent = "Enviando para a devnet...";
+      const signature = await connection.sendRawTransaction(signed.serialize());
+
+      statusEl.textContent = "Confirmando transação...";
+      await connection.confirmTransaction(signature, "confirmed");
+
+      owned.add(creatureId);
+      renderCreatures();
+
+      const txEl = document.getElementById(`tx-${creatureId}`);
+      if (txEl) {
+        txEl.innerHTML = `<a href="https://solscan.io/tx/${signature}?cluster=devnet" target="_blank" style="color:#7dd3fc;">Ver transação →</a>`;
+      }
+      statusEl.textContent = `✅ ${creature.name} adicionado ao aquário!`;
+    } catch (err) {
+      statusEl.textContent = "Erro: " + err.message;
+    }
+  }
+
+  renderCreatures();
+</script>
+
+</body>
+</html>
